@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.SystemClock
 import com.google.android.gms.tasks.Task
@@ -52,6 +53,8 @@ object AutomaticSensorHandoff {
     @Volatile private var lastLinkLossAtMs = 0L
     private var lastPhoneNearby: Boolean? = null
     @Volatile private var phoneNodeId = ""
+    /** This watch's own Data Layer node id, looked up once (see isSelfAuthoredSettings). */
+    @Volatile private var localNodeId: String? = null
     @Volatile private var batteryPercent = 100
     @Volatile private var charging = false
     private val prefs get() = context.getSharedPreferences("librecr_automatic_handoff", Context.MODE_PRIVATE)
@@ -240,8 +243,29 @@ object AutomaticSensorHandoff {
         } finally { updateMonitor(); events.trySend(Unit) }
     }
 
+    /**
+     * Handoff settings only ever come from the phone. A settings item authored by this watch is
+     * left over from the phone app having run here (same package id, e.g. installed on the watch
+     * by mistake); accepting it would make the watch take itself for the phone. Drop it and delete
+     * it, so it is not read again on the next start.
+     */
+    private suspend fun isSelfAuthoredSettings(sourceNodeId: String): Boolean {
+        if (sourceNodeId.isBlank()) return false
+        val selfId = localNodeId
+            ?: handoffQueryOrNull("local_node") { Wearable.getNodeClient(context).localNode.awaitHandoff().id }
+                ?.also { localNodeId = it }
+        if (selfId == null || selfId != sourceNodeId) return false
+        trace { "WATCH_RECOVERY_SETTINGS ignored item authored by this watch; deleting it" }
+        runCatching {
+            Wearable.getDataClient(context).deleteDataItems(Uri.parse("wear://$selfId${AutomaticHandoff.SETTINGS}"))
+        }
+        return true
+    }
+
     fun receiveSettings(sourceNodeId: String, payload: ByteArray) {
         scope.launch {
+            // Outside the mutex: a stalled Play services lookup must not hold it.
+            if (isSelfAuthoredSettings(sourceNodeId)) return@launch
             mutex.withLock {
                 try {
                     val json = JSONObject(String(payload, Charsets.UTF_8))

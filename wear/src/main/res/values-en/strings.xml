@@ -10,4 +10,13 @@
     <string name="recovery_channel">Connection recovery</string>
     <string name="recovery_title">Phone collecting from sensor</string>
     <string name="recovery_monitoring">The watch can reconnect if the phone stops responding.</string>
+    <string name="watch_alarm_channel">Glucose alarms</string>
+    <string name="watch_alarm_title">Glucose alarm</string>
+    <string name="watch_alarm_title_urgent_low">Urgent low!</string>
+    <string name="watch_alarm_title_low">Low glucose</string>
+    <string name="watch_alarm_title_high">High glucose</string>
+    <string name="watch_alarm_title_persistent_high">Persistent high</string>
+    <string name="watch_alarm_title_persistent_low">Persistent low</string>
+    <string name="watch_alarm_snooze">Snooze</string>
+    <string name="watch_alarm_stop">Stop</string>
 </resources>

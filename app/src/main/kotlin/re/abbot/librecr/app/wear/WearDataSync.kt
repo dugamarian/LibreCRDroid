@@ -21,6 +21,8 @@ import re.abbot.librecr.app.log.BleLog
 import re.abbot.librecr.protocol.dataplane.GlucoseTimeline
 import re.abbot.librecr.protocol.connection.AutomaticHandoff
 import re.abbot.librecr.protocol.connection.PhonePriorityPolicy
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -42,6 +44,12 @@ object WearDataSync {
     const val PATH_LOG = "/librecr/log"
     const val PATH_LOG_REQUEST = "/librecr/log/request"
     const val PATH_DIAGNOSTIC_LOGGING = "/librecr/diagnostic_logging"
+    /** Phone → watch: ring a glucose alarm on the wrist (see WatchAlarmRelay). */
+    const val PATH_ALARM_RING = "/librecr/alarm/ring"
+    /** Phone → watch: the alarm was answered on the phone or the value is back in range. */
+    const val PATH_ALARM_DISMISS = "/librecr/alarm/dismiss"
+    /** Watch → phone: the user answered the alarm on the watch (snooze / stop). */
+    const val PATH_ALARM_ANSWER = "/librecr/alarm/answer"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pendingStopAck = AtomicReference<CompletableDeferred<Boolean>?>(null)
@@ -250,6 +258,52 @@ object WearDataSync {
             .toByteArray()
         sendToNearbyNodes(context, PATH_WEAR_APPEARANCE, payload)
         putDataItem(context, PATH_WEAR_APPEARANCE, payload)
+    }
+
+    /**
+     * Sends a watch-alarm message to the selected watch (or every connected one) and reports
+     * whether at least one watch received it, so a caller waiting on the watch can ring the phone
+     * at once when none did.
+     */
+    fun sendAlarm(
+        context: Context,
+        path: String,
+        payload: ByteArray,
+        onResult: (delivered: Boolean) -> Unit = {},
+    ) {
+        val app = context.applicationContext
+        scope.launch {
+            val selectedNodeId = selectedWearNodeId()
+            runCatching {
+                Wearable.getNodeClient(app).connectedNodes
+                    .addOnSuccessListener { nodes ->
+                        val targetIds = WearNodeRouting.targetNodeIds(selectedNodeId, nodes.map { it.id })
+                        val targets = nodes.filter { it.id in targetIds }
+                        if (targets.isEmpty()) {
+                            BleLog.log("wear: no connected watch for $path")
+                            onResult(false)
+                            return@addOnSuccessListener
+                        }
+                        val remaining = AtomicInteger(targets.size)
+                        val delivered = AtomicBoolean(false)
+                        val messageClient = Wearable.getMessageClient(app)
+                        targets.forEach { node ->
+                            messageClient.sendMessage(node.id, path, payload).addOnCompleteListener { task ->
+                                if (task.isSuccessful) delivered.set(true)
+                                BleLog.log("wear: $path to ${node.displayName} ok=${task.isSuccessful}")
+                                if (remaining.decrementAndGet() == 0) onResult(delivered.get())
+                            }
+                        }
+                    }
+                    .addOnFailureListener {
+                        BleLog.log("wear: connectedNodes failed for $path: ${it.message}")
+                        onResult(false)
+                    }
+            }.onFailure {
+                BleLog.log("wear: send $path unavailable: ${it.message ?: it::class.java.simpleName}")
+                onResult(false)
+            }
+        }
     }
 
     /** Ask the watch to ship its in-memory log buffer back for display in the phone's log viewer. */

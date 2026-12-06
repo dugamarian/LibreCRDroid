@@ -1,14 +1,8 @@
 package re.abbot.librecr.app.alarm
 
 import android.content.res.Configuration
-import android.media.AudioAttributes
-import android.media.Ringtone
-import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -42,8 +36,8 @@ import re.abbot.librecr.app.ui.theme.GlucoRitmTheme
 
 /** Full-screen, lock-screen-visible glucose alarm with Snooze / Stop. */
 class AlarmActivity : ComponentActivity() {
-    private var ringtone: Ringtone? = null
-    private var vibrator: Vibrator? = null
+    /** This screen's hold on the shared alarm sound, see [GlucoseAlarmManager.startFeedback]. */
+    private val feedbackOwner = GlucoseAlarmManager.newFeedbackOwner()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,7 +56,9 @@ class AlarmActivity : ComponentActivity() {
         val mgDl = intent.getIntExtra(GlucoseAlarmManager.EXTRA_MGDL, 0)
         val unit = GlucoseUnit.fromName(intent.getStringExtra(GlucoseAlarmManager.EXTRA_UNIT))
         val snoozeMin = intent.getIntExtra(GlucoseAlarmManager.EXTRA_SNOOZE_MIN, 30)
-        startFeedback()
+        // Continues the sound the alarm notification may already be playing instead of starting
+        // a second one.
+        GlucoseAlarmManager.startFeedback(this, feedbackOwner)
 
         setContent {
             GlucoRitmTheme(dynamicColor = false) {
@@ -72,12 +68,10 @@ class AlarmActivity : ComponentActivity() {
                     unit = unit,
                     snoozeMinutes = snoozeMin,
                     onSnooze = {
-                        stopFeedback()
                         GlucoseAlarmManager.snooze(this, kind, snoozeMin)
                         finish()
                     },
                     onStop = {
-                        stopFeedback()
                         GlucoseAlarmManager.stop(this, kind)
                         finish()
                     },
@@ -87,7 +81,9 @@ class AlarmActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        stopFeedback()
+        // Leaving the screen without answering (Back) silences it, as before. Not when it is only
+        // being recreated: the new instance takes the sound over without a restart.
+        if (!isChangingConfigurations) GlucoseAlarmManager.releaseFeedback(feedbackOwner)
         super.onDestroy()
     }
 
@@ -96,36 +92,6 @@ class AlarmActivity : ComponentActivity() {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
         }
-    }
-
-    private fun startFeedback() {
-        runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
-                audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
-                play()
-            }
-        }
-        runCatching {
-            vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                (getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(VIBRATOR_SERVICE) as Vibrator
-            }
-            vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 400), 0))
-        }
-    }
-
-    private fun stopFeedback() {
-        runCatching { ringtone?.stop() }
-        runCatching { vibrator?.cancel() }
-        ringtone = null
-        vibrator = null
     }
 }
 

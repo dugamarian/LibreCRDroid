@@ -6,6 +6,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import re.abbot.librecr.app.GLUCOSE_CLOCK_SKEW_TOLERANCE_MS
 import re.abbot.librecr.app.GLUCOSE_STALE_AFTER_MS
 import re.abbot.librecr.app.data.AppSettings
 import re.abbot.librecr.app.data.GlucoseBroadcastSettings
@@ -77,7 +78,7 @@ class GlucoseBroadcastTest {
             GlucoseWidgetInput(reading.copy(mgDL = 0)),
             GlucoseWidgetInput(reading.copy(mgDL = 501)),
             GlucoseWidgetInput(reading.copy(receivedAtMs = 0)),
-            GlucoseWidgetInput(reading.copy(receivedAtMs = now + 1)),
+            GlucoseWidgetInput(reading.copy(receivedAtMs = now + GLUCOSE_CLOCK_SKEW_TOLERANCE_MS + 1)),
             GlucoseWidgetInput(reading.copy(receivedAtMs = now - GLUCOSE_STALE_AFTER_MS)),
             GlucoseWidgetInput(reading, sensorError = true),
             GlucoseWidgetInput(reading, unavailableAtMs = now - 60_000L),

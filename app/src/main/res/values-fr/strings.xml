@@ -208,6 +208,10 @@
     <string name="alarms_hours_desc">L\'alarme basse urgente sonne toujours, même hors des heures actives.</string>
     <string name="alarms_test_section">Test</string>
     <string name="alarms_test">Tester l\'alarme plein écran</string>
+    <string name="alarms_watch_section">Réveil en douceur sur la montre</string>
+    <string name="alarms_watch_enable">Vibration douce sur la montre la nuit</string>
+    <string name="alarms_watch_desc">Pendant les heures choisies, les alarmes non urgentes commencent uniquement sur la montre, par de courtes vibrations qui deviennent progressivement plus fortes et plus rapprochées. Si vous ne la reportez pas ou ne l\'arrêtez pas sur la montre dans les 10 minutes, le téléphone sonne aussi. Une hypoglycémie sévère sonne immédiatement sur le téléphone et fait vibrer la montre à pleine intensité.</string>
+    <string name="alarms_watch_test">Tester sur la montre</string>
     <string name="alarms_persistent_section">Alarmes persistantes</string>
     <string name="alarms_persistent_high">Élevé persistant</string>
     <string name="alarms_persistent_high_th">Seuil haut</string>

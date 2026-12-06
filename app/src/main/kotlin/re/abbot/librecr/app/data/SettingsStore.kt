@@ -35,6 +35,14 @@ data class AlarmSettings(
     val persistentLowEnabled: Boolean = false,
     val persistentLowMgDl: Int = 70,
     val persistentLowMinutes: Int = 30,
+    /**
+     * Gentle wake on the watch: inside [watchGentleStartMinutes, watchGentleEndMinutes) a
+     * non-urgent alarm starts as soft taps on the watch and the phone rings only if it is not
+     * answered there within 10 minutes. An urgent low rings on both at once.
+     */
+    val watchGentleWakeEnabled: Boolean = false,
+    val watchGentleStartMinutes: Int = 22 * 60,
+    val watchGentleEndMinutes: Int = 7 * 60,
 )
 
 /** LibreView cloud upload config. Credentials are stored to allow unattended re-login. */
@@ -124,6 +132,9 @@ class SettingsStore(private val context: Context) {
     private val keyPersistentLowEnabled = booleanPreferencesKey("alarm_persistent_low_enabled")
     private val keyPersistentLow = intPreferencesKey("alarm_persistent_low_mgdl")
     private val keyPersistentLowMin = intPreferencesKey("alarm_persistent_low_minutes")
+    private val keyWatchGentleEnabled = booleanPreferencesKey("alarm_watch_gentle_enabled")
+    private val keyWatchGentleStart = intPreferencesKey("alarm_watch_gentle_start")
+    private val keyWatchGentleEnd = intPreferencesKey("alarm_watch_gentle_end")
 
     private val keyCloudEnabled = booleanPreferencesKey("cloud_upload_enabled")
     private val keyCloudEmail = stringPreferencesKey("cloud_email")
@@ -193,6 +204,9 @@ class SettingsStore(private val context: Context) {
                 persistentLowEnabled = p[keyPersistentLowEnabled] ?: defaults.persistentLowEnabled,
                 persistentLowMgDl = p[keyPersistentLow] ?: defaults.persistentLowMgDl,
                 persistentLowMinutes = p[keyPersistentLowMin] ?: defaults.persistentLowMinutes,
+                watchGentleWakeEnabled = p[keyWatchGentleEnabled] ?: defaults.watchGentleWakeEnabled,
+                watchGentleStartMinutes = p[keyWatchGentleStart] ?: defaults.watchGentleStartMinutes,
+                watchGentleEndMinutes = p[keyWatchGentleEnd] ?: defaults.watchGentleEndMinutes,
             ),
             cloud = CloudSettings(
                 uploadEnabled = p[keyCloudEnabled] ?: false,
@@ -333,6 +347,9 @@ class SettingsStore(private val context: Context) {
         it[keyPersistentLowEnabled] = a.persistentLowEnabled
         it[keyPersistentLow] = a.persistentLowMgDl
         it[keyPersistentLowMin] = a.persistentLowMinutes
+        it[keyWatchGentleEnabled] = a.watchGentleWakeEnabled
+        it[keyWatchGentleStart] = a.watchGentleStartMinutes
+        it[keyWatchGentleEnd] = a.watchGentleEndMinutes
     }
 
     suspend fun setWearAppearance(appearance: WearAppearanceSettings) = edit {

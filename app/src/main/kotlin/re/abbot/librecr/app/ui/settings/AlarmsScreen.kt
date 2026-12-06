@@ -100,6 +100,22 @@ fun AlarmsScreen(modifier: Modifier = Modifier) {
             Text(stringResource(R.string.alarms_hours_desc), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
 
+        SectionCard(stringResource(R.string.alarms_watch_section)) {
+            SettingsSwitchRow(stringResource(R.string.alarms_watch_enable), a.watchGentleWakeEnabled) {
+                persist(a.copy(watchGentleWakeEnabled = it))
+            }
+            TimeSlider(stringResource(R.string.alarms_start), a.watchGentleStartMinutes, a.watchGentleWakeEnabled) {
+                persist(a.copy(watchGentleStartMinutes = it))
+            }
+            TimeSlider(stringResource(R.string.alarms_end), a.watchGentleEndMinutes, a.watchGentleWakeEnabled) {
+                persist(a.copy(watchGentleEndMinutes = it))
+            }
+            Text(stringResource(R.string.alarms_watch_desc), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            FilledTonalButton(onClick = { GlucoseAlarmManager.fireWatchTest(ctx, a.snoozeMinutes, unit) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.alarms_watch_test))
+            }
+        }
+
         SectionCard(stringResource(R.string.alarms_persistent_section)) {
             SettingsSwitchRow(stringResource(R.string.alarms_persistent_high), a.persistentHighEnabled) { persist(a.copy(persistentHighEnabled = it)) }
             ThresholdSlider(stringResource(R.string.alarms_persistent_high_th), a.persistentHighMgDl, 140..350, unit) { persist(a.copy(persistentHighMgDl = it)) }
@@ -151,6 +167,19 @@ private fun DurationSlider(label: String, minutes: Int, onChange: (Int) -> Unit)
         value = minutes.toFloat(),
         onValueChange = { onChange((it / 15).toInt() * 15) },
         valueRange = 15f..360f,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** Time of day in 15-minute steps. */
+@Composable
+private fun TimeSlider(label: String, minutes: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+    Text("$label: ${hhmm(minutes)}", fontWeight = FontWeight.SemiBold)
+    Slider(
+        value = minutes.toFloat(),
+        onValueChange = { onChange((it / 15).toInt() * 15) },
+        valueRange = 0f..1425f,
+        enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
     )
 }

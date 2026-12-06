@@ -18,6 +18,7 @@ import re.abbot.librecr.app.data.AlarmSettings
 import re.abbot.librecr.app.data.GlucoseUnit
 import re.abbot.librecr.app.log.BleLog
 import re.abbot.librecr.app.stats.GlucoseSample
+import re.abbot.librecr.app.ui.standby.StandbyController
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -28,6 +29,10 @@ import java.util.concurrent.atomic.AtomicLong
  * high-importance channel with a full-screen intent is what surfaces the alarm over the lock
  * screen. Snooze re-alerts after N minutes if still breaching; Stop stays silent until the value
  * returns to range.
+ *
+ * The sound and vibration are one shared [AlarmFeedback], never the channel's own effects (Android
+ * can mute those, see [AlarmFeedback]). The alarm notification starts it, an [AlarmActivity] shown
+ * on top takes it over, and Snooze/Stop silence it whoever holds it.
  */
 object GlucoseAlarmManager {
     const val CHANNEL_ID = "librecr_alarm"
@@ -47,6 +52,11 @@ object GlucoseAlarmManager {
     @Volatile private var pendingDirectLaunchToken = 0L
     /** Channel creation is idempotent; skip the per-reading binder round-trip after the first check. */
     @Volatile private var channelEnsured = false
+    private val feedbackOwners = AtomicLong()
+    // The shared alarm sound and who answers for it. Main thread only: every access is posted to
+    // [mainHandler], so start/stop requests from any thread run in the order they were made.
+    private var feedback: AlarmFeedback? = null
+    private var feedbackOwner = NO_FEEDBACK_OWNER
 
     fun onReading(
         context: Context,
@@ -69,7 +79,13 @@ object GlucoseAlarmManager {
 
         if (immediateRaw == null && persistentRaw == null) {
             // Fully back to normal on every front: clear the episode and snoozes so a new breach re-alerts.
-            if (firing != null) cancel(context)
+            if (firing != null) {
+                cancel(context)
+                // Ringing held by the notification ends with it; an open alarm screen keeps
+                // ringing until it is answered, as it always has.
+                releaseFeedback(NOTIFICATION_FEEDBACK_OWNER)
+            }
+            WatchAlarmRelay.dismiss(context, "back in range", includeTest = false)
             firing = null
             snoozedUntil.clear()
             return
@@ -86,8 +102,9 @@ object GlucoseAlarmManager {
         val decision = immediate ?: persistent ?: return
         if (firing != decision.kind) {
             firing = decision.kind
-            BleLog.log("alarm FIRE kind=${decision.kind} mgdl=${decision.mgDl}")
-            fire(context, decision.kind, decision.mgDl, config.snoozeMinutes, unit)
+            val watch = watchMode(config, decision.kind, minute)
+            BleLog.log("alarm FIRE kind=${decision.kind} mgdl=${decision.mgDl} watch=$watch")
+            deliver(context, decision.kind, decision.mgDl, config.snoozeMinutes, unit, watch)
         }
     }
 
@@ -96,12 +113,99 @@ object GlucoseAlarmManager {
         firing = null
         pendingDirectLaunchToken = 0L
         cancel(context)
+        stopFeedback("snooze")
+        WatchAlarmRelay.dismiss(context, "snooze")
     }
 
     fun stop(context: Context, kind: AlarmKind) {
         firing = kind
         pendingDirectLaunchToken = 0L
         cancel(context)
+        stopFeedback("stop")
+        WatchAlarmRelay.dismiss(context, "stop")
+    }
+
+    /** How the watch takes part in an alarm (gentle night wake, see [WatchAlarmRelay]). */
+    private enum class WatchMode {
+        /** Phone only, as before. */
+        OFF,
+        /** Gentle vibration on the watch first; the phone rings only if nobody answers there. */
+        GENTLE_FIRST,
+        /** Urgent: the phone rings at once and the watch vibrates at full strength with it. */
+        ALONGSIDE,
+    }
+
+    private fun watchMode(config: AlarmSettings, kind: AlarmKind, minute: Int): WatchMode = when {
+        !config.watchGentleWakeEnabled -> WatchMode.OFF
+        !AlarmEvaluator.inWindow(minute, config.watchGentleStartMinutes, config.watchGentleEndMinutes) -> WatchMode.OFF
+        kind == AlarmKind.URGENT_LOW -> WatchMode.ALONGSIDE
+        else -> WatchMode.GENTLE_FIRST
+    }
+
+    private fun deliver(
+        context: Context,
+        kind: AlarmKind,
+        mgDl: Int,
+        snoozeMinutes: Int,
+        unit: GlucoseUnit,
+        watch: WatchMode,
+        test: Boolean = false,
+    ) {
+        val app = context.applicationContext
+        when (watch) {
+            WatchMode.OFF -> {
+                // A watch alarm left from an earlier kind in this episode must not keep buzzing.
+                WatchAlarmRelay.dismiss(app, "phone-only alarm")
+                fire(app, kind, mgDl, snoozeMinutes, unit)
+            }
+            WatchMode.ALONGSIDE -> {
+                WatchAlarmRelay.ring(app, kind, mgDl, unit, snoozeMinutes, gentle = false, test = test)
+                fire(app, kind, mgDl, snoozeMinutes, unit)
+            }
+            WatchMode.GENTLE_FIRST ->
+                WatchAlarmRelay.ring(app, kind, mgDl, unit, snoozeMinutes, gentle = true, test = test) {
+                    BleLog.log("alarm FIRE on phone after the watch kind=$kind mgdl=$mgDl")
+                    fire(app, kind, mgDl, snoozeMinutes, unit)
+                }
+        }
+    }
+
+    /** A fresh id for one [AlarmActivity] instance to hold the alarm sound under. */
+    fun newFeedbackOwner(): Long = feedbackOwners.incrementAndGet()
+
+    /**
+     * Rings the alarm sound + vibration, or keeps the current ringing going without restarting it,
+     * and makes [owner] the one that answers for it.
+     */
+    fun startFeedback(context: Context, owner: Long) {
+        val app = context.applicationContext
+        mainHandler.post {
+            val player = feedback ?: AlarmFeedback(app).also { feedback = it }
+            if (!player.active) {
+                player.start()
+                BleLog.log("alarm feedback started owner=$owner active=${player.active}")
+            }
+            feedbackOwner = owner
+        }
+    }
+
+    /**
+     * Silences the alarm only if [owner] still holds it: a newer alarm screen, or a notification
+     * posted since, keeps ringing.
+     */
+    fun releaseFeedback(owner: Long) {
+        mainHandler.post { if (feedbackOwner == owner) stopFeedbackNow("released by $owner") }
+    }
+
+    private fun stopFeedback(reason: String) {
+        mainHandler.post { stopFeedbackNow(reason) }
+    }
+
+    private fun stopFeedbackNow(reason: String) {
+        feedbackOwner = NO_FEEDBACK_OWNER
+        val player = feedback?.takeIf { it.active } ?: return
+        player.stop()
+        BleLog.log("alarm feedback stopped ($reason)")
     }
 
     fun markDirectLaunchPresented(token: Long) {
@@ -117,6 +221,17 @@ object GlucoseAlarmManager {
         firing = AlarmKind.LOW
         BleLog.log("alarm fireTest snooze=$snoozeMinutes")
         fire(context, AlarmKind.LOW, 55, snoozeMinutes, unit)
+    }
+
+    /**
+     * Sample LOW alarm through the gentle night wake, whatever the hour: the watch vibrates first
+     * and the phone rings after [WatchAlarmRelay.ESCALATE_AFTER_MS] if it is not answered there.
+     */
+    fun fireWatchTest(context: Context, snoozeMinutes: Int, unit: GlucoseUnit = GlucoseUnit.MG_DL) {
+        ensureChannel(context)
+        firing = AlarmKind.LOW
+        BleLog.log("alarm fireWatchTest snooze=$snoozeMinutes")
+        deliver(context, AlarmKind.LOW, 65, snoozeMinutes, unit, WatchMode.GENTLE_FIRST, test = true)
     }
 
     private fun fire(
@@ -155,6 +270,10 @@ object GlucoseAlarmManager {
             .setAutoCancel(false)
             .setFullScreenIntent(fullPi, true)
             .setContentIntent(fullPi)
+            // Android 14+ lets the user swipe away even an ongoing notification. Treat that as
+            // Snooze: it silences the ringing this notification holds, and still re-alerts if the
+            // value stays out of range.
+            .setDeleteIntent(snoozePi)
             .addAction(
                 Notification.Action.Builder(
                     android.R.drawable.ic_menu_recent_history,
@@ -170,10 +289,12 @@ object GlucoseAlarmManager {
                 ).build(),
             )
             .build()
-        // On an unlocked, interactive phone a high-importance full-screen notification becomes a
-        // heads-up. Launch the alarm screen first and only post the notification if that launch is
-        // not confirmed; this avoids showing both a popup and the full-screen alarm.
-        if (isUnlockedAndInteractive(app) && launchDirectly(app, full, kind, notification)) return
+        // Android launches a full-screen intent only over a dark screen or a bare lock screen. With
+        // the screen on and the lock screen out of the way (unlocked, or covered by the red standby)
+        // it shows a heads-up instead. Launch the alarm screen first in those cases and only post
+        // the notification if that launch is not confirmed, so the popup and the full-screen alarm
+        // never show together.
+        if (shouldLaunchDirectly(app) && launchDirectly(app, full, kind, notification)) return
         postNotification(app, notification, kind, mgDl)
     }
 
@@ -209,15 +330,31 @@ object GlucoseAlarmManager {
     }
 
     private fun postNotification(app: Context, notification: Notification, kind: AlarmKind, mgDl: Int?) {
-        runCatching { notificationManager(app).notify(NOTIF_ID, notification) }
+        val nm = notificationManager(app)
+        // The notification may never become the full-screen alarm (heads-up over an app on the
+        // lock screen, full-screen permission revoked...) and its channel sound can be muted, so
+        // it rings on its own until answered. Only when it can actually show: its Snooze/Stop
+        // actions and swipe-to-snooze are what end this ringing.
+        val ring = canShowAlarmNotification(nm)
+        if (ring) startFeedback(app, NOTIFICATION_FEEDBACK_OWNER)
+        runCatching { nm.notify(NOTIF_ID, notification) }
             .onSuccess {
                 val suffix = if (mgDl != null) " mgdl=$mgDl" else ""
-                BleLog.log("alarm notification posted kind=$kind$suffix")
+                BleLog.log("alarm notification posted kind=$kind$suffix ring=$ring")
             }
-            .onFailure { BleLog.log("alarm notify FAILED: ${it.message}") }
+            .onFailure {
+                BleLog.log("alarm notify FAILED: ${it.message}")
+                releaseFeedback(NOTIFICATION_FEEDBACK_OWNER)
+            }
     }
 
-    private fun isUnlockedAndInteractive(context: Context): Boolean {
+    private fun canShowAlarmNotification(nm: NotificationManager): Boolean = runCatching {
+        nm.areNotificationsEnabled() &&
+            (nm.getNotificationChannel(CHANNEL_ID)?.importance ?: NotificationManager.IMPORTANCE_NONE) !=
+            NotificationManager.IMPORTANCE_NONE
+    }.getOrDefault(false)
+
+    private fun shouldLaunchDirectly(context: Context): Boolean {
         val app = context.applicationContext
         val interactive = runCatching {
             (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
@@ -225,7 +362,10 @@ object GlucoseAlarmManager {
         val locked = runCatching {
             (app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
         }.getOrDefault(true)
-        return interactive && !locked
+        // The red standby shows over the lock screen, so the keyguard reads as locked behind it.
+        val standby = StandbyController.isShowing
+        BleLog.log("alarm route interactive=$interactive locked=$locked standby=$standby")
+        return interactive && (!locked || standby)
     }
 
     private fun ensureChannel(context: Context) {
@@ -269,6 +409,9 @@ object GlucoseAlarmManager {
     }
 
     private const val DIRECT_LAUNCH_FALLBACK_DELAY_MS = 1_500L
+    private const val NO_FEEDBACK_OWNER = 0L
+    /** The alarm notification's hold on the sound; alarm screens use ids from [newFeedbackOwner]. */
+    private const val NOTIFICATION_FEEDBACK_OWNER = -1L
 }
 
 /** Handles the Snooze/Stop buttons on the alarm notification. */

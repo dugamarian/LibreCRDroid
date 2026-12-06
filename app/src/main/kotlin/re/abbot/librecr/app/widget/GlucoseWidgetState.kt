@@ -1,5 +1,6 @@
 package re.abbot.librecr.app.widget
 
+import re.abbot.librecr.app.GLUCOSE_CLOCK_SKEW_TOLERANCE_MS
 import re.abbot.librecr.app.GLUCOSE_STALE_AFTER_MS
 import re.abbot.librecr.app.ble.isSensorWarmupActive
 import re.abbot.librecr.app.data.GlucoseUnit
@@ -47,13 +48,14 @@ internal fun glucoseWidgetPresentation(
     input: GlucoseWidgetInput,
     nowMs: Long,
 ): GlucoseWidgetPresentation {
+    // Rendered right after arrival, a watch-stamped reading can sit slightly ahead of this clock.
     val reading = input.reading?.takeIf {
-        it.mgDL in 1..500 && it.receivedAtMs > 0L && it.receivedAtMs <= nowMs
+        it.mgDL in 1..500 && it.receivedAtMs > 0L && it.receivedAtMs <= nowMs + GLUCOSE_CLOCK_SKEW_TOLERANCE_MS
     }
-    val age = reading?.let { nowMs - it.receivedAtMs }
+    val age = reading?.let { (nowMs - it.receivedAtMs).coerceAtLeast(0L) }
     val fresh = age != null && age < GLUCOSE_STALE_AFTER_MS
     val unavailable = input.unavailableAtMs?.let {
-        it > 0L && it <= nowMs && nowMs - it < GLUCOSE_STALE_AFTER_MS &&
+        it > 0L && it <= nowMs + GLUCOSE_CLOCK_SKEW_TOLERANCE_MS && nowMs - it < GLUCOSE_STALE_AFTER_MS &&
             (reading == null || it >= reading.receivedAtMs)
     } == true
     val status = when {

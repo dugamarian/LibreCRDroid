@@ -1,5 +1,6 @@
 package re.abbot.librecr.app.idrive
 
+import re.abbot.librecr.app.GLUCOSE_CLOCK_SKEW_TOLERANCE_MS
 import re.abbot.librecr.app.data.GlucoseUnit
 import re.abbot.librecr.app.data.SensorStateStore
 import re.abbot.librecr.app.stats.GlucoseSample
@@ -69,7 +70,7 @@ internal fun idriveGlucoseChart(
     val start = end - IDRIVE_CHART_WINDOW_MS
     val minutes = linkedMapOf<Long, GlucoseSample>()
     fun add(sample: GlucoseSample) {
-        if (sample.mgDl <= 0 || sample.atMs <= 0 || sample.atMs > nowMs) return
+        if (sample.mgDl <= 0 || sample.atMs <= 0 || sample.atMs > nowMs + GLUCOSE_CLOCK_SKEW_TOLERANCE_MS) return
         val minute = sample.atMs / 60_000L * 60_000L
         if (minute in start..end) minutes[minute] = sample.copy(atMs = minute)
     }

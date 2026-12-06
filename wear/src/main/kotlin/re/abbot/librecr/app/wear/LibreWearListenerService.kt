@@ -18,6 +18,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import re.abbot.librecr.app.GlucoRitm
 import re.abbot.librecr.app.alarm.SensorAttentionNotifier
+import re.abbot.librecr.app.alarm.WatchGlucoseAlarm
 import re.abbot.librecr.app.ble.ConnectionState
 import re.abbot.librecr.app.data.ImportedSession
 import re.abbot.librecr.app.log.BleLog
@@ -67,6 +68,8 @@ class LibreWearListenerService : WearableListenerService() {
             WearDataSync.PATH_LOG_REQUEST -> sendLog()
             WearDataSync.PATH_DIAGNOSTIC_LOGGING ->
                 receiveDiagnosticLoggingSetting(messageEvent.data, "message")
+            WearDataSync.PATH_ALARM_RING -> WatchGlucoseAlarm.ring(this, messageEvent.data)
+            WearDataSync.PATH_ALARM_DISMISS -> WatchGlucoseAlarm.dismiss(this, messageEvent.data)
             else -> super.onMessageReceived(messageEvent)
         }
     }

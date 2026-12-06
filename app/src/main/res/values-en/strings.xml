@@ -208,6 +208,10 @@
     <string name="alarms_hours_desc">The urgent low alarm always sounds, even outside active hours.</string>
     <string name="alarms_test_section">Test</string>
     <string name="alarms_test">Test the full-screen alarm</string>
+    <string name="alarms_watch_section">Gentle wake on the watch</string>
+    <string name="alarms_watch_enable">Gentle watch vibration at night</string>
+    <string name="alarms_watch_desc">In the chosen hours, non-urgent alarms start on the watch only, with short taps that gradually get stronger and more frequent. If you don\'t snooze or stop it on the watch within 10 minutes, the phone rings too. An urgent low rings on the phone at once and vibrates the watch at full strength.</string>
+    <string name="alarms_watch_test">Test on the watch</string>
     <string name="alarms_persistent_section">Persistent alarms</string>
     <string name="alarms_persistent_high">Persistent high</string>
     <string name="alarms_persistent_high_th">High threshold</string>

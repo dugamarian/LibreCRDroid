@@ -45,7 +45,8 @@ object StandbyController {
     private var observingSettings = false
     private var enabled = false
     private var wirelessCharging = false
-    private var visible = false
+    // Written on the main thread; read by GlucoseAlarmManager from the reading collector.
+    @Volatile private var visible = false
     private var launchPending = false
     private var fullscreenFallback: Runnable? = null
     private var orientation: StandbyOrientation? = null
@@ -108,6 +109,13 @@ object StandbyController {
     fun markHidden() {
         visible = false
     }
+
+    /**
+     * True while [StandbyActivity] is up, i.e. covering the lock screen. Alarms check it to start
+     * the alarm screen themselves: over the standby, Android turns a full-screen intent into a
+     * heads-up.
+     */
+    val isShowing: Boolean get() = visible
 
     fun isEligible(context: Context): Boolean =
         enabled && wirelessCharging && orientation?.isLandscape() == true && isWirelessCharging(context)

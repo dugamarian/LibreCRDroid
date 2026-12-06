@@ -10,4 +10,13 @@
     <string name="recovery_channel">Récupération de la connexion</string>
     <string name="recovery_title">Le téléphone collecte les données</string>
     <string name="recovery_monitoring">La montre peut se reconnecter si le téléphone ne répond plus.</string>
+    <string name="watch_alarm_channel">Alarmes de glycémie</string>
+    <string name="watch_alarm_title">Alarme de glycémie</string>
+    <string name="watch_alarm_title_urgent_low">Glycémie très basse !</string>
+    <string name="watch_alarm_title_low">Glycémie basse</string>
+    <string name="watch_alarm_title_high">Glycémie élevée</string>
+    <string name="watch_alarm_title_persistent_high">Élevée persistante</string>
+    <string name="watch_alarm_title_persistent_low">Basse persistante</string>
+    <string name="watch_alarm_snooze">Reporter</string>
+    <string name="watch_alarm_stop">Arrêter</string>
 </resources>

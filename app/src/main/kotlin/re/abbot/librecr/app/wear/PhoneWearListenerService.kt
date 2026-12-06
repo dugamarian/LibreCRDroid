@@ -16,6 +16,7 @@ import re.abbot.librecr.protocol.connection.RecoveryPolicy
 import re.abbot.librecr.app.GlucoRitm
 import re.abbot.librecr.app.alarm.SensorAttentionNotifier
 import re.abbot.librecr.app.alarm.StalenessWatchdog
+import re.abbot.librecr.app.alarm.WatchAlarmRelay
 import re.abbot.librecr.app.ble.ConnectionState
 import re.abbot.librecr.app.data.ImportedSession
 import re.abbot.librecr.app.log.BleLog
@@ -86,6 +87,7 @@ class PhoneWearListenerService : WearableListenerService() {
                 WearDataSync.PATH_SENSOR_STATUS -> receiveSensorStatus(data, "message")
                 WearDataSync.PATH_LOG -> ingestWatchLog(data)
                 WearDataSync.PATH_WEAR_APPEARANCE_REQUEST -> sendAppearance()
+                WearDataSync.PATH_ALARM_ANSWER -> WatchAlarmRelay.onAnswer(this@PhoneWearListenerService, data)
             }
         }
     }

@@ -35,6 +35,12 @@ object WearDataSync {
     const val PATH_LOG = "/librecr/log"
     const val PATH_LOG_REQUEST = "/librecr/log/request"
     const val PATH_DIAGNOSTIC_LOGGING = "/librecr/diagnostic_logging"
+    /** Phone → watch: ring a glucose alarm on the wrist (see WatchGlucoseAlarm). */
+    const val PATH_ALARM_RING = "/librecr/alarm/ring"
+    /** Phone → watch: the alarm was answered on the phone or the value is back in range. */
+    const val PATH_ALARM_DISMISS = "/librecr/alarm/dismiss"
+    /** Watch → phone: the user answered the alarm on the watch (snooze / stop). */
+    const val PATH_ALARM_ANSWER = "/librecr/alarm/answer"
     private const val LOG_SYNC_MAX_LINES = 500
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -244,6 +250,12 @@ object WearDataSync {
         val payload = selected.takeLast(LOG_SYNC_MAX_LINES).joinToString("\n").toByteArray()
         BleLog.log("wear: sending watch log to phone (${payload.size} bytes, eventsOnly=$eventsOnly)")
         sendToNearbyNodes(context, PATH_LOG, payload)
+    }
+
+    /** Tells the phone how the watch alarm [token] was answered, so it applies it and does not ring. */
+    fun sendAlarmAnswer(context: Context, token: Long, action: String) {
+        val payload = JSONObject().put("token", token).put("action", action).toString().toByteArray()
+        sendToNearbyNodes(context, PATH_ALARM_ANSWER, payload)
     }
 
     fun parseLifeCount(bytes: ByteArray): Int =

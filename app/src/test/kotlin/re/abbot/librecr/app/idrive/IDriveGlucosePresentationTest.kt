@@ -2,6 +2,7 @@ package re.abbot.librecr.app.idrive
 
 import org.junit.Assert.*
 import org.junit.Test
+import re.abbot.librecr.app.GLUCOSE_CLOCK_SKEW_TOLERANCE_MS
 import re.abbot.librecr.app.GLUCOSE_STALE_AFTER_MS
 import re.abbot.librecr.app.data.GlucoseUnit
 import re.abbot.librecr.app.data.SensorStateStore
@@ -53,7 +54,9 @@ class IDriveGlucosePresentationTest {
             idriveGlucosePresentation(GlucoseWidgetInput(), GlucoseUnit.MG_DL, at).status)
         assertEquals(WidgetReadingStatus.WARMUP,
             idriveGlucosePresentation(GlucoseWidgetInput(warmupStartedAtMs = at), GlucoseUnit.MG_DL, at).status)
-        val future = idriveGlucosePresentation(GlucoseWidgetInput(reading.copy(receivedAtMs = at + 1)), GlucoseUnit.MG_DL, at)
+        val future = idriveGlucosePresentation(
+            GlucoseWidgetInput(reading.copy(receivedAtMs = at + GLUCOSE_CLOCK_SKEW_TOLERANCE_MS + 1)), GlucoseUnit.MG_DL, at,
+        )
         assertEquals("—", future.value)
         assertNull(future.ageMinutes)
         assertNull(future.measuredAtMs)
@@ -88,11 +91,18 @@ class IDriveGlucosePresentationTest {
         val chart = idriveGlucoseChart(listOf(
             GlucoseSample(110, now - 60_000), GlucoseSample(90, now - 120_000),
             GlucoseSample(80, now - IDRIVE_CHART_WINDOW_MS - 60_000),
-            GlucoseSample(100, now + 1), GlucoseSample(0, now), GlucoseSample(120, 0),
+            GlucoseSample(100, now + GLUCOSE_CLOCK_SKEW_TOLERANCE_MS + 1), GlucoseSample(0, now), GlucoseSample(120, 0),
         ), listOf(recent), now)
         assertEquals(IDRIVE_CHART_WINDOW_MS, chart.endMs - chart.startMs)
         assertEquals(listOf(90, 32), chart.points.map { it.mgDl })
         assertEquals(listOf(now - 120_000, now - 60_000), chart.points.map { it.atMs })
+    }
+
+    @Test fun `chart keeps the newest relayed point when the watch clock runs slightly ahead`() {
+        val now = 20_000_000L / 60_000 * 60_000 + 18_000
+        val chart = idriveGlucoseChart(emptyList(), listOf(reading.copy(receivedAtMs = now + 2_300)), now)
+        assertEquals(listOf(126), chart.points.map { it.mgDl })
+        assertEquals(now / 60_000 * 60_000, chart.points.single().atMs)
     }
 
     @Test fun `expired glucose leaves history at its timestamp without extending the graph`() {

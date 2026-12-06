@@ -203,6 +203,20 @@
             android:name="re.abbot.librecr.app.GlucoseAgeAlarm$Receiver"
             android:exported="false" />
 
+        <!-- Glucose alarm rung on the wrist for the phone (gentle at night), over the watch face.
+             Started directly by WatchGlucoseAlarm: Wear OS has no full-screen intents. -->
+        <activity
+            android:name="re.abbot.librecr.app.alarm.WatchAlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
+        <receiver
+            android:name="re.abbot.librecr.app.alarm.WatchAlarmActionReceiver"
+            android:exported="false" />
+
         <service
             android:name="re.abbot.librecr.app.service.ReceiverRecoveryService"
             android:exported="false"
